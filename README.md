@@ -145,7 +145,7 @@
 CORS（一句话：浏览器的一道安检规则，规定「哪个网站的页面可以直接往这个桶里传/取文件」，名单里没有你的站点，浏览器就把请求拦下来，上传会报错）。
 
 1. 在 R2 里点进 `ym-transfer-files` 桶 → 点上方「设置（Settings）」标签 → 找到「CORS 策略（CORS Policy）」→ 点「添加（Add）/ 编辑（Edit）」。
-2. 打开仓库里的 `r2-cors.json` 文件，把内容粘进去，但**先改一行**：文件里 `AllowedOrigins` 写的是示例地址 `https://ym-transfer.pages.dev`，把它改成**你自己的站点地址**（还没部署、还不知道地址？先原样粘上，部署完拿到 `你的项目名.pages.dev` 地址后，回来把这一行改成你的地址，再把你以后绑的自定义域名也加进来——一行一个，逗号隔开）。
+2. 打开仓库里的 `r2-cors.json` 文件，把内容粘进去，但**先改一行**：文件里 `AllowedOrigins` 写的是示例地址 `https://你的项目名.pages.dev`，把它改成**你自己的站点地址**（还没部署、还不知道地址？先原样粘上，部署完拿到 `你的项目名.pages.dev` 地址后，回来把这一行改成你的地址，再把你以后绑的自定义域名也加进来——一行一个，逗号隔开）。
 3. 保存。
 
 做到这里你应该看到：CORS 策略框里有一段 JSON，`AllowedMethods` 里有 `PUT`、`GET`、`HEAD`，`AllowedOrigins` 里是你（将要）的站点地址。
@@ -382,7 +382,7 @@ wrangler d1 execute ym-transfer-db --remote --file=schema/0004_add_delete_token.
 wrangler r2 bucket cors put ym-transfer-files --file r2-cors.json
 ```
 
-注意：`r2-cors.json` 里的示例域名要先改成你部署后将用的地址（项目名定了就是 `https://ym-transfer.pages.dev`，项目名自定义就换成你的）；R2 的 S3 钥匙（Access Key ID / Secret Access Key）命令行领不了，仍要按共同准备第 4 件在网页控制台领，当场记好。
+注意：`r2-cors.json` 里的示例域名要先改成你部署后将用的地址（就是部署后 Pages 给你的地址，形如 `https://你的项目名.pages.dev`）；R2 的 S3 钥匙（Access Key ID / Secret Access Key）命令行领不了，仍要按共同准备第 4 件在网页控制台领，当场记好。
 
 **第 3 步：拼部署目录（关键，别省）**
 
