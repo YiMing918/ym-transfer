@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   automerge:
@@ -23,4 +24,8 @@ jobs:
       - name: 测试全过自动合并
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr merge "${{ github.event.pull_request.number }}" --squash --delete-branch
+        run: |
+          gh pr merge "${{ github.event.pull_request.number }}" --squash --delete-branch
+          # GITHUB_TOKEN 的合并不会触发 push 工作流（平台防循环），手动派发部署，
+          # 否则依赖升了却不上线；workflow_dispatch 是例外、能正常触发
+          gh workflow run deploy.yml --ref main || true
