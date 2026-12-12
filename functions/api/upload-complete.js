@@ -14,7 +14,7 @@
 
 import { json, fail, readJson, nowSec, hitRateLimit, tokenHashMatches } from '../_lib/http.js';
 import { first, run } from '../_lib/db.js';
-import { UPLOAD_URL_TTL_SEC } from '../_lib/consts.js';
+import { UPLOAD_URL_TTL_SEC, E2E_MIME } from '../_lib/consts.js';
 import { isStagingKey, finalKeyForStaging, s3CopyObject } from '../_lib/r2sign.js';
 
 // 从 R2 对象 etag 里取内容指纹：单次预签名 PUT 的对象 etag 就是内容
@@ -69,13 +69,16 @@ export async function onRequest(context) {
       return fail('forbidden', '删除令牌不对，无法确认这个上传', 403);
     }
   }
+  // 加密文件 orig_name 存的是加密元数据串，绝不回吐给前端当文件名显示
+  const displayName = row.mime === E2E_MIME ? '加密文件' : row.orig_name;
+  const encrypted = row.mime === E2E_MIME;
   const now = nowSec();
   const base = new URL(request.url);
   const downloadUrl = `${base.origin}/d/${id}`;
   if (row.status === 'ready') {
     // 幂等重确认：存过指纹就一并带回（老文件没存过则不带这个字段）
     const savedMd5 = md5FromEtag(row.content_md5);
-    return json({ id, download_url: downloadUrl, expires_at: row.expires_at, max_downloads: row.max_downloads, name: row.orig_name, size: row.size_bytes, ...(savedMd5 ? { content_md5: savedMd5 } : {}) });
+    return json({ id, download_url: downloadUrl, expires_at: row.expires_at, max_downloads: row.max_downloads, name: displayName, encrypted, size: row.size_bytes, ...(savedMd5 ? { content_md5: savedMd5 } : {}) });
   }
   if (row.status !== 'pending') return fail('bad_status', '这个上传已失效', 410);
 
@@ -153,10 +156,10 @@ export async function onRequest(context) {
       const fresh = await first(env, 'SELECT * FROM files WHERE id = ?', id);
       if (fresh && fresh.status === 'ready') {
         const freshMd5 = md5FromEtag(fresh.content_md5) || contentMd5;
-        return json({ id, download_url: downloadUrl, expires_at: fresh.expires_at, max_downloads: fresh.max_downloads, name: fresh.orig_name, size: fresh.size_bytes, ...(freshMd5 ? { content_md5: freshMd5 } : {}) });
+        return json({ id, download_url: downloadUrl, expires_at: fresh.expires_at, max_downloads: fresh.max_downloads, name: displayName, encrypted, size: fresh.size_bytes, ...(freshMd5 ? { content_md5: freshMd5 } : {}) });
       }
     }
-    return json({ id, download_url: downloadUrl, expires_at: newExpiresAt, max_downloads: row.max_downloads, name: row.orig_name, size: row.size_bytes, ...(contentMd5 ? { content_md5: contentMd5 } : {}) });
+    return json({ id, download_url: downloadUrl, expires_at: newExpiresAt, max_downloads: row.max_downloads, name: displayName, encrypted, size: row.size_bytes, ...(contentMd5 ? { content_md5: contentMd5 } : {}) });
   }
 
   // 老路径（存量旧式键）：指纹取这份已验过大小的对象的 etag
@@ -170,8 +173,8 @@ export async function onRequest(context) {
     const fresh = await first(env, 'SELECT * FROM files WHERE id = ?', id);
     if (fresh && fresh.status === 'ready') {
       const freshMd5 = md5FromEtag(fresh.content_md5) || contentMd5;
-      return json({ id, download_url: downloadUrl, expires_at: fresh.expires_at, max_downloads: fresh.max_downloads, name: fresh.orig_name, size: fresh.size_bytes, ...(freshMd5 ? { content_md5: freshMd5 } : {}) });
+      return json({ id, download_url: downloadUrl, expires_at: fresh.expires_at, max_downloads: fresh.max_downloads, name: displayName, encrypted, size: fresh.size_bytes, ...(freshMd5 ? { content_md5: freshMd5 } : {}) });
     }
   }
-  return json({ id, download_url: downloadUrl, expires_at: newExpiresAt, max_downloads: row.max_downloads, name: row.orig_name, size: row.size_bytes, ...(contentMd5 ? { content_md5: contentMd5 } : {}) });
+  return json({ id, download_url: downloadUrl, expires_at: newExpiresAt, max_downloads: row.max_downloads, name: displayName, encrypted, size: row.size_bytes, ...(contentMd5 ? { content_md5: contentMd5 } : {}) });
 }

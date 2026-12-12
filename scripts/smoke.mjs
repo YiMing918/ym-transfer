@@ -250,7 +250,7 @@ await test('M11：确认后往旧临时键再写不同内容，正式文件不�
   await mock.env.FILES.put(stagingKey, Buffer.alloc(1000, 9));
   const stored = mock.store.get(finalKey);
   ok(stored && stored.body.equals(Buffer.alloc(1000, 7)), '正式对象内容应仍是原文件');
-  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + id, params: { id }, env: mock.env, waitUntil: mock.waitUntil });
+  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + id + '?dl=1', params: { id }, env: mock.env, waitUntil: mock.waitUntil });
   eq(dl.res.status, 302);
   ok(new URL(dl.res.headers.get('Location')).pathname.endsWith('/' + finalKey), '下载直链应指向正式键');
 });
@@ -307,7 +307,7 @@ await test('就绪且未过期 → 302 到预签名 GET，带原文件名；不�
   const mock = freshEnv();
   insertFileRow(mock, { id: 'd'.repeat(32), r2Key: 'f/2026/11/ddd', name: '合同（最终版）.pdf', mime: 'application/pdf', size: 500, status: 'ready' });
   await mock.env.FILES.put('f/2026/11/ddd', Buffer.alloc(500, 1));
-  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'd'.repeat(32), params: { id: 'd'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'd'.repeat(32) + '?dl=1', params: { id: 'd'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r.res.status, 302);
   const loc = r.res.headers.get('Location');
   ok(loc && loc.includes('X-Amz-Signature='), '应跳转到预签名 URL');
@@ -321,7 +321,7 @@ await test('已过期 → 404 中文页，且懒清理删掉 R2 对象与记录'
   const mock = freshEnv();
   insertFileRow(mock, { id: 'e'.repeat(32), r2Key: 'f/2026/11/eee', size: 500, status: 'ready', expiresInSec: -5 });
   await mock.env.FILES.put('f/2026/11/eee', Buffer.alloc(500, 1));
-  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'e'.repeat(32), params: { id: 'e'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'e'.repeat(32) + '?dl=1', params: { id: 'e'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r.res.status, 404);
   ok(r.text.includes('过期'), '应提示已过期');
   await mock.drainWaitUntil();
@@ -332,7 +332,7 @@ await test('下载次数用完 → 404 中文页；不立即删文件，只收�
   const mock = freshEnv();
   insertFileRow(mock, { id: '9'.repeat(32), r2Key: 'f/2026/11/999', size: 500, status: 'ready', downloads: 5, maxDownloads: 5 });
   await mock.env.FILES.put('f/2026/11/999', Buffer.alloc(500, 1));
-  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '9'.repeat(32), params: { id: '9'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '9'.repeat(32) + '?dl=1', params: { id: '9'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r.res.status, 404);
   ok(r.text.includes('下载次数'), '应提示下载次数已用完');
   await mock.drainWaitUntil();
@@ -346,20 +346,20 @@ await test('下载次数未用完 → 302；不限次数时多次下载都放行
   const mock = freshEnv();
   insertFileRow(mock, { id: 'a'.repeat(32), r2Key: 'f/2026/11/aaa', size: 100, status: 'ready', downloads: 4, maxDownloads: 5 });
   await mock.env.FILES.put('f/2026/11/aaa', Buffer.alloc(100, 1));
-  const r1 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'a'.repeat(32), params: { id: 'a'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r1 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'a'.repeat(32) + '?dl=1', params: { id: 'a'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r1.res.status, 302, '4/5 次应放行');
   insertFileRow(mock, { id: 'b'.repeat(32), r2Key: 'f/2026/11/bbb', size: 100, status: 'ready', downloads: 100, maxDownloads: null });
   await mock.env.FILES.put('f/2026/11/bbb', Buffer.alloc(100, 1));
-  const r2 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'b'.repeat(32), params: { id: 'b'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r2 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'b'.repeat(32) + '?dl=1', params: { id: 'b'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r2.res.status, 302, '不限次数时 100 次后仍应放行');
 });
 await test('未传完（pending）/不存在/非法 id → 404 中文页', async () => {
   const mock = freshEnv();
   insertFileRow(mock, { id: 'f'.repeat(32), r2Key: 'f/2026/11/fff', size: 100, status: 'pending' });
-  const r1 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'f'.repeat(32), params: { id: 'f'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r1 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + 'f'.repeat(32) + '?dl=1', params: { id: 'f'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r1.res.status, 404);
   ok(r1.text.includes('上传中'), 'pending 应提示还在上传');
-  const r2 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '0'.repeat(32), params: { id: '0'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r2 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '0'.repeat(32) + '?dl=1', params: { id: '0'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r2.res.status, 404);
   const r3 = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/abc', params: { id: 'abc' }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r3.res.status, 404);
@@ -433,7 +433,7 @@ await test('凭令牌删除：对象与记录都没了，下载链接随即 404'
   eq(r.json.data.deleted, true);
   eq(await mock.env.FILES.head(finalRow.r2_key), null, 'R2 正式对象应删');
   eq(mock.env.DB.prepare('SELECT * FROM files WHERE id = ?').bind(id).first(), null, 'D1 记录应删');
-  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + id, params: { id }, env: mock.env, waitUntil: mock.waitUntil });
+  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + id + '?dl=1', params: { id }, env: mock.env, waitUntil: mock.waitUntil });
   eq(dl.res.status, 404, '删后下载应 404');
 });
 await test('错令牌删除 → 403，文件与对象都还在', async () => {
@@ -454,7 +454,7 @@ await test('老文件没令牌：删除回 no_token，下载照常（等过期�
   const r = await callHandler(deleteApi, { method: 'POST', url: 'http://localhost/api/delete', headers: apiHeaders(), body: { id: '7'.repeat(32), delete_token: 'a'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r.res.status, 400);
   eq(r.json.error.code, 'no_token');
-  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '7'.repeat(32), params: { id: '7'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const dl = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '7'.repeat(32) + '?dl=1', params: { id: '7'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(dl.res.status, 302, '老文件下载不应受影响');
 });
 await test('删不存在的文件 → 404；不带令牌 → 400', async () => {
@@ -469,7 +469,7 @@ await test('直链有效期 5 分钟：302 的 Location 带 X-Amz-Expires=300', 
   const mock = freshEnv();
   insertFileRow(mock, { id: '8'.repeat(32), r2Key: 'f/2026/11/888', size: 500, status: 'ready', expiresInSec: 86400 });
   await mock.env.FILES.put('f/2026/11/888', Buffer.alloc(500, 1));
-  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '8'.repeat(32), params: { id: '8'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
+  const r = await callHandler(downloadRoute, { method: 'GET', url: 'http://localhost/d/' + '8'.repeat(32) + '?dl=1', params: { id: '8'.repeat(32) }, env: mock.env, waitUntil: mock.waitUntil });
   eq(r.res.status, 302);
   const loc = r.res.headers.get('Location');
   ok(loc && loc.includes('X-Amz-Expires=300'), `直链应 300 秒有效，实际 ${loc}`);

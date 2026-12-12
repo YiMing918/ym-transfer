@@ -1,0 +1,26 @@
+name: dependabot-automerge
+
+# Dependabot 的 Actions 版本升级 PR：跑全套测试，全过自动合并；
+# 不过不合并、PR 留着留痕（失败原因在 Actions 日志），不静默过期也不硬上。
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: 跑全套测试（不过不合并）
+        run: npm test
+      - name: 测试全过自动合并
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr merge "${{ github.event.pull_request.number }}" --squash --delete-branch

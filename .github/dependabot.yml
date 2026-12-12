@@ -1,0 +1,10 @@
+# GitHub Actions 依赖每周自动查新版提 PR；npm 依赖由 auto-upgrade 工作流
+# 自动试升级+跑测试+提交，两条线互补。Dependabot PR 由
+# dependabot-automerge 工作流跑全套测试，全过自动合并、不过留 PR 留痕。
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"

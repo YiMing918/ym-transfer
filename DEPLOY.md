@@ -133,7 +133,7 @@ Cloudflare 后台 → Workers 和 Pages → 创建 → Pages → 连接到 Git�
 
 ## 常见问题
 
-- **上传报 CORS 错**：先查 R2 桶的 CORS 配了没有、来源域名对不对（pages.dev 与自定义域名都要加）、方法里有没有 PUT、头里有没有 Content-Type。
+- **上传报 CORS 错**：先查 R2 桶的 CORS 配了没有、来源域名对不对（pages.dev 与自定义域名都要加）、方法里有没有 PUT、头里有没有 Content-Type 和 Range、ExposeHeaders 里有没有 ETag。
 - **upload-init 返回 500 sign_failed**：R2 的 S3 凭据没配或配错了，检查 Pages Secret 里的 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` 与 `R2_S3_ENDPOINT`。
 - **upload-complete 返回 not_uploaded**：浏览器 PUT 没成功（看浏览器控制台的网络请求），常见是 CORS 或预签名 URL 过期（上传地址有效 6 小时）。
 - **下载链接 404**：文件可能已过期被清理，或 complete 没成功（状态还是 pending）。

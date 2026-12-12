@@ -1,0 +1,61 @@
+name: site-watch
+
+# 站点探活：每天自动探首页 + /api/stats，连续判定异常就开/更新 Issue 留痕，
+# 恢复后自动关 Issue。不依赖 AI/人工点；站点地址默认 https://<仓库名>.pages.dev，
+# 自有域名可在 Secrets 配 SITE_URL 覆盖（与 cleanup 工作流同口径）。
+on:
+  schedule:
+    - cron: '37 0 * * *'   # UTC 00:37 ≈ 北京时间 08:37
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 探活首页与统计接口
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: |
+          set -u
+          BASE="${SITE_URL:-https://${GITHUB_REPOSITORY##*/}.pages.dev}"
+          BASE="${BASE%/}"
+          echo "探活目标：$BASE"
+          fail=""
+          for i in 1 2 3; do
+            code=$(curl -s -o /tmp/home.html -w '%{http_code}' --max-time 30 "$BASE/" || echo 000)
+            if [ "$code" = "200" ] && grep -q "YM 传文件" /tmp/home.html; then fail=""; break; fi
+            fail="首页异常 HTTP $code"
+            sleep 20
+          done
+          if [ -z "$fail" ]; then
+            code=$(curl -s -o /tmp/stats.json -w '%{http_code}' --max-time 30 "$BASE/api/stats" || echo 000)
+            if [ "$code" != "200" ] || ! grep -q '"ok":true' /tmp/stats.json; then
+              fail="/api/stats 异常 HTTP $code"
+            fi
+          fi
+          # 加密格式脚本也在探活面内（丢了它加密传输/解密全坏）
+          if [ -z "$fail" ]; then
+            code=$(curl -s -o /tmp/e2e.js -w '%{http_code}' --max-time 30 "$BASE/e2e-crypto.js" || echo 000)
+            if [ "$code" != "200" ] || ! grep -q "YmtfE2E" /tmp/e2e.js; then
+              fail="/e2e-crypto.js 异常 HTTP $code"
+            fi
+          fi
+          open_num=$(gh issue list --repo "$GITHUB_REPOSITORY" --label site-watch --state open --json number --limit 1 --jq '.[0].number // empty' || true)
+          if [ -n "$fail" ]; then
+            echo "::error::$fail"
+            body="站点探活失败（自动巡检留痕）：$fail，目标 $BASE，时间 $(date -u +%FT%TZ)。已自动重试 3 次仍失败。排查：Pages 部署状态、D1/R2 绑定、最近一次 deploy 工作流。"
+            if [ -n "$open_num" ]; then
+              gh issue comment "$open_num" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "站点探活失败（自动巡检）" --label site-watch --body "$body"
+            fi
+            exit 1
+          fi
+          echo "探活正常"
+          if [ -n "$open_num" ]; then
+            gh issue close "$open_num" --repo "$GITHUB_REPOSITORY" --comment "探活已恢复正常（自动巡检），关闭。"
+          fi

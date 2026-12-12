@@ -26,7 +26,7 @@ function insertFileRow(mock, { id, r2Key, size = 1000, status = 'ready', expires
     VALUES (?, ?, 'x.bin', ?, ?, ?, ?, ?, ?, ?)`).bind(id, r2Key, mime, size, status, now + expiresInSec, downloads, maxDownloads, now - createdAgoSec).run();
 }
 async function getDownload(mock, id, { ua = 'Mozilla/5.0', method = 'GET' } = {}) {
-  return callHandler(downloadRoute, { method, url: 'http://localhost/d/' + id, headers: { 'user-agent': ua }, params: { id }, env: mock.env, waitUntil: mock.waitUntil });
+  return callHandler(downloadRoute, { method, url: 'http://localhost/d/' + id + '?dl=1', headers: { 'user-agent': ua }, params: { id }, env: mock.env, waitUntil: mock.waitUntil });
 }
 function downloadsOf(mock, id) {
   const row = mock.env.DB.prepare('SELECT downloads FROM files WHERE id = ?').bind(id).first();
@@ -256,7 +256,7 @@ await test('etag 取不到时确认照常成功、不带指纹、库里留空', 
 await test('前端结果面板接了指纹显示（源码接线）', async () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   ok(html.includes('文件指纹（MD5）：'), '结果面板应有指纹行文案');
-  ok(html.includes('j.data.content_md5'), '上传完成回调应把响应指纹传给结果面板');
+  ok(html.includes('j.content_md5'), '上传完成回调应把响应指纹传给结果面板');
 });
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);

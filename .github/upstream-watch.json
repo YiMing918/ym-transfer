@@ -1,0 +1,4 @@
+{"repos":[
+ {"repo":"hyphy-void/Parcel","why":"端到端加密/断点续传借鉴来源"},
+ {"repo":"cloudflare/workers-sdk","why":"wrangler 部署工具上游"}
+]}

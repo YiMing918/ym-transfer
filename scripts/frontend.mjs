@@ -50,7 +50,7 @@ function makeEl(id) {
 
 function runPage(html, { protocol = 'file:', search = '' } = {}) {
   const script = extractScript(html);
-  const ids = ['previewBanner', 'dropZone', 'fileInput', 'fileInfo', 'fileName', 'fileMeta', 'expiryBox', 'uploadBtn', 'progressBox', 'progText', 'progPct', 'progBar', 'progSpeed', 'progEta', 'resultBox', 'linkInput', 'copyBtn', 'resultMeta', 'tokenBox', 'tokenInput', 'copyTokenBtn', 'delLinkInput', 'delTokenInput', 'delBtn', 'delMsg', 'againBtn', 'errorBox', 'usedText', 'usedBar'];
+  const ids = ['previewBanner', 'dropZone', 'fileInput', 'fileInfo', 'fileName', 'fileMeta', 'expiryBox', 'uploadBtn', 'progressBox', 'progText', 'progPct', 'progBar', 'progSpeed', 'progEta', 'resultBox', 'linkInput', 'copyBtn', 'resultMeta', 'tokenBox', 'tokenInput', 'copyTokenBtn', 'delLinkInput', 'delTokenInput', 'delBtn', 'delMsg', 'againBtn', 'errorBox', 'usedText', 'usedBar', 'capText', 'encBox', 'encCheck', 'resumeBox', 'resumeText', 'resumeDiscard'];
   const els = {};
   for (const id of ids) els[id] = makeEl(id);
   let execCopyCalled = false;

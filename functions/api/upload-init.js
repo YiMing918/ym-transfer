@@ -4,7 +4,7 @@
 import { json, fail, readJson, nowSec, ipHash, randomToken, sha256Hex, HttpError } from '../_lib/http.js';
 import { first, run } from '../_lib/db.js';
 import { presignPut, newStagingKey } from '../_lib/r2sign.js';
-import { MAX_FILE_BYTES, TOTAL_CAP_BYTES, UPLOAD_URL_TTL_SEC, PENDING_TTL_SEC, PENDING_CAP_BYTES, MAX_DOWNLOADS, FILE_TTL_SEC } from '../_lib/consts.js';
+import { MAX_FILE_BYTES, TOTAL_CAP_BYTES, UPLOAD_URL_TTL_SEC, PENDING_TTL_SEC, PENDING_CAP_BYTES, MAX_DOWNLOADS, FILE_TTL_SEC, E2E_MIME } from '../_lib/consts.js';
 
 export { MAX_FILE_BYTES, TOTAL_CAP_BYTES };
 const RATE_LIMIT_PER_HOUR = 10;                            // 同一 IP 每小时最多创建 10 次上传
@@ -63,8 +63,24 @@ export async function onRequest(context) {
     return fail('bad_request', '请求体不合法', 400);
   }
   const size = body.size;
-  const name = cleanFileName(body.name);
-  const mime = cleanMime(body.mime);
+  // 端到端加密（v1.3.0，可选）：浏览器先加密再传，size 是密文大小（照常受
+  // 单文件/总盘上限约束）；原文件名与原类型在加密的 enc_meta 里，服务端只存
+  // 密文串（orig_name 列）+ 标记类型，密钥只在分享链接 # 片段里、永不进服务端。
+  const encrypted = body.encrypted === true;
+  let name, mime;
+  if (encrypted) {
+    if (typeof body.enc_meta !== 'string' || !/^e2e1:[A-Za-z0-9_-]{40,800}$/.test(body.enc_meta)) {
+      return fail('bad_enc_meta', '加密信息不合法', 400);
+    }
+    if (body.plain_size !== undefined && (!Number.isInteger(body.plain_size) || body.plain_size < 1 || body.plain_size > MAX_FILE_BYTES)) {
+      return fail('bad_size', '文件大小不合法（单个文件 1 字节～5GB）', 400);
+    }
+    name = body.enc_meta;
+    mime = E2E_MIME;
+  } else {
+    name = cleanFileName(body.name);
+    mime = cleanMime(body.mime);
+  }
   if (mime === null) {
     return fail('bad_mime', '文件类型不合法', 400);
   }
@@ -163,6 +179,7 @@ export async function onRequest(context) {
     delete_token: tokenIssued ? deleteToken : null,
     expires_at: expiresAt,
     max_downloads: maxDownloads,
+    encrypted,
     used_bytes: usedAfter,
     total_cap_bytes: TOTAL_CAP_BYTES,
     max_file_bytes: MAX_FILE_BYTES,

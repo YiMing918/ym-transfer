@@ -65,10 +65,12 @@ jobs:
           functions/api/stats.js
           functions/api/upload-complete.js
           functions/api/upload-init.js
+          functions/api/upload-part.js
           functions/d/[id].js
           package.json
           package-lock.json
           public/index.html
+          public/e2e-crypto.js
           public/_headers
           r2-cors.json
           schema/0001_init.sql
@@ -101,6 +103,7 @@ jobs:
           rm -rf wstage && mkdir wstage
           cp _worker.js wstage/
           cp public/index.html wstage/index.html
+          cp public/e2e-crypto.js wstage/e2e-crypto.js
           cp public/_headers wstage/
           find wstage -type f -exec touch -d '1980-01-01 00:00:00' {} +
           cd wstage

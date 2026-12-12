@@ -21,3 +21,5 @@ export const PRESIGN_GET_TTL_SEC = 300;                 // 下载直链有效 5 
 // ready 全额计。upload-init 的准入判断与 stats 的对外展示都用这个口径，
 // 不再各算各的（此前 stats 用无封顶 SUM、init 用封顶口径，两边对不上）。
 export const PENDING_CAP_BYTES = Math.floor(TOTAL_CAP_BYTES / 3);
+export const E2E_MIME = 'application/x-ymtf-e2e';      // 端到端加密文件的标记类型（v1.3.0）：服务端只见密文与大小，文件名/原类型在加密的 enc_meta 里（存 orig_name 列，e2e1: 前缀），密钥只在分享链接的 # 片段里、永不发给服务端
+export const PART_SIZE_BYTES = 16 * 1024 * 1024;       // 分片上传每片 16 MiB（断点续传粒度；加密模式每片恰好装一个 AES-GCM 密文块）

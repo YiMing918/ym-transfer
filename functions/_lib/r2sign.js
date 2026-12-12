@@ -202,3 +202,101 @@ export async function presignGet(env, key, { contentType, filename, expiresSec =
   });
   return { url: `${url.origin}${url.pathname}?${query}&X-Amz-Signature=${signature}`, expires_in: expiresSec };
 }
+
+/* ===== 分片上传（Multipart，v1.3.0 断点续传）=====
+   浏览器逐片 PUT 到预签名地址，中断后凭 uploadId 查已传分片、只补缺的片。
+   建/查/合并/中止由服务端用同一套 SigV4 头签名调用 S3 API（不经浏览器，
+   凭据不出服务端）；单片 PUT 仍是浏览器直传 R2，字节不经 Worker。 */
+async function s3SignedFetch(env, { method, key, query = {}, body = null, contentType = null }) {
+  const { endpoint, bucket, accessKey, secretKey } = getCreds(env);
+  const { amzDate, dateStamp } = amzDates(new Date());
+  const url = objectUrl(endpoint, bucket, key);
+  const canonicalQuery = buildQuery(query);
+  const payloadHash = await sha256HexOf(body || '');
+  const headerPairs = [['host', url.host], ['x-amz-content-sha256', payloadHash], ['x-amz-date', amzDate]];
+  if (contentType) headerPairs.push(['content-type', contentType]);
+  headerPairs.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const signedHeaders = headerPairs.map(([k]) => k).join(';');
+  const canonicalHeaders = headerPairs.map(([k, v]) => `${k}:${v}\n`).join('');
+  const signature = await signRequest({
+    method, url, canonicalQuery, signedHeaders, canonicalHeaders,
+    payloadHash, accessKey, secretKey, amzDate, dateStamp,
+  });
+  const scope = `${dateStamp}/auto/s3/aws4_request`;
+  const headers = {
+    Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    'x-amz-date': amzDate,
+    'x-amz-content-sha256': payloadHash,
+  };
+  if (contentType) headers['Content-Type'] = contentType;
+  const full = canonicalQuery ? `${url.origin}${url.pathname}?${canonicalQuery}` : `${url.origin}${url.pathname}`;
+  return fetch(full, { method, headers, body: body || undefined });
+}
+const xmlPick = (xml, tag) => {
+  const m = String(xml).match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return m ? m[1].trim() : '';
+};
+async function s3Xml(env, opts, what) {
+  const res = await s3SignedFetch(env, opts);
+  const text = await res.text();
+  // S3 合并分片等接口可能 HTTP 200 却在 XML 里回 <Error>，必须查内容不能只看状态码
+  if (!res.ok || /<Error>/.test(text)) {
+    throw new Error(`${what}失败（HTTP ${res.status}${xmlPick(text, 'Code') ? ' ' + xmlPick(text, 'Code') : ''}）`);
+  }
+  return text;
+}
+export async function s3CreateMultipart(env, key, contentType) {
+  const xml = await s3Xml(env, {
+    method: 'POST', key, query: { uploads: '' },
+    body: null, contentType: cleanContentType(contentType),
+  }, '创建分片上传');
+  const uploadId = xmlPick(xml, 'UploadId');
+  if (!uploadId) throw new Error('创建分片上传失败（没拿到 UploadId）');
+  return uploadId;
+}
+export async function s3ListParts(env, key, uploadId) {
+  const xml = await s3Xml(env, { method: 'GET', key, query: { uploadId } }, '查询已传分片');
+  const parts = [];
+  for (const m of xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+    const partNumber = Number(xmlPick(m[1], 'PartNumber'));
+    const etag = xmlPick(m[1], 'ETag').replace(/^"|"$/g, '');
+    const size = Number(xmlPick(m[1], 'Size'));
+    if (Number.isInteger(partNumber) && etag) parts.push({ part_number: partNumber, etag, size });
+  }
+  return parts.sort((a, b) => a.part_number - b.part_number);
+}
+export async function s3CompleteMultipart(env, key, uploadId, parts) {
+  const body = '<CompleteMultipartUpload>' + parts.map((p) =>
+    `<Part><PartNumber>${p.part_number}</PartNumber><ETag>"${String(p.etag).replace(/[<>&"']/g, '')}"</ETag></Part>`).join('') + '</CompleteMultipartUpload>';
+  await s3Xml(env, { method: 'POST', key, query: { uploadId }, body, contentType: 'application/xml' }, '合并分片');
+  return true;
+}
+export async function s3AbortMultipart(env, key, uploadId) {
+  const res = await s3SignedFetch(env, { method: 'DELETE', key, query: { uploadId } });
+  try { await res.text(); } catch { /* 忽略 */ }
+  if (!res.ok && res.status !== 404) throw new Error(`中止分片上传失败（HTTP ${res.status}）`);
+  return true;
+}
+// 单片 PUT 预签名：签名锁死 content-length 与 partNumber/uploadId，片大小不对 R2 直接拒
+export async function presignPart(env, key, uploadId, partNumber, contentLength, expiresSec = 21600) {
+  const { endpoint, bucket, accessKey, secretKey } = getCreds(env);
+  const { amzDate, dateStamp } = amzDates(new Date());
+  const url = objectUrl(endpoint, bucket, key);
+  const scope = `${dateStamp}/auto/s3/aws4_request`;
+  const signedHeaders = 'content-length;host';
+  const query = buildQuery({
+    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+    'X-Amz-Credential': `${accessKey}/${scope}`,
+    'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(expiresSec),
+    'X-Amz-SignedHeaders': signedHeaders,
+    partNumber: String(partNumber),
+    uploadId,
+  });
+  const canonicalHeaders = `content-length:${contentLength}\nhost:${url.host}\n`;
+  const signature = await signRequest({
+    method: 'PUT', url, canonicalQuery: query, signedHeaders,
+    canonicalHeaders, payloadHash: 'UNSIGNED-PAYLOAD', accessKey, secretKey, amzDate, dateStamp,
+  });
+  return { url: `${url.origin}${url.pathname}?${query}&X-Amz-Signature=${signature}`, expires_in: expiresSec };
+}

@@ -156,8 +156,10 @@ async function main() {
   }
 
   async function downloadAndVerify(downloadUrl, expectedBuf, expectedName) {
-    const r1 = await fetch(downloadUrl, { redirect: 'manual' });
-    assert.strictEqual(r1.status, 302, '下载链接应 302 跳转');
+    const landing = await fetch(downloadUrl, { redirect: 'manual' });
+    assert.strictEqual(landing.status, 200, '打开链接应先到落地页（不计数）');
+    const r1 = await fetch(downloadUrl + '?dl=1', { redirect: 'manual' });
+    assert.strictEqual(r1.status, 302, '点下载应 302 跳转');
     const loc = r1.headers.get('location');
     assert.ok(loc && loc.startsWith(r2Endpoint + '/'), '应跳转到 R2 预签名 GET');
     const r2 = await fetch(loc);
@@ -234,7 +236,7 @@ async function main() {
     await fetch(`${base}/api/upload-complete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, delete_token: d.delete_token }) });
     // 把过期时间改到过去（模拟过期）
     mock.env.DB.prepare('UPDATE files SET expires_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000) - 10, d.id).run();
-    const r = await fetch(`${base}/d/${d.id}`);
+    const r = await fetch(`${base}/d/${d.id}?dl=1`);
     assert.strictEqual(r.status, 404);
     const text = await r.text();
     assert.ok(text.includes('过期'), '应提示已过期');

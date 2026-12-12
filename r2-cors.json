@@ -1,1 +1,1 @@
-[{"AllowedHeaders":["Content-Type"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedOrigins":["https://你的项目名.pages.dev"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+[{"AllowedHeaders": ["Content-Type", "Range"], "AllowedMethods": ["PUT", "GET", "HEAD"], "AllowedOrigins": ["https://你的项目名.pages.dev"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600}]

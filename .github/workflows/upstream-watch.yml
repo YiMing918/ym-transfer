@@ -1,0 +1,37 @@
+name: upstream-watch
+
+# 上游感知：每周自动查口径来源/同类仓库新动态，有变化开 Issue 留痕并更新基线。
+# 协议级变化不能机械自动合并（合并错了比不跟更糟），留痕防静默过期；
+# 依赖版本本身由 auto-upgrade（npm）与 Dependabot（Actions）自动跟进。
+on:
+  schedule:
+    - cron: '41 1 * * 1'   # UTC 周一 01:41 ≈ 北京时间周一 09:41
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: 查上游动态并对账基线
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/upstream-watch.py
+      - name: 基线有变就提交回仓库
+        run: |
+          if git diff --quiet .github/upstream-state.json; then
+            echo "基线无变化"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/upstream-state.json
+            git commit -m "chore: 上游感知基线更新（自动）"
+            git push
+          fi

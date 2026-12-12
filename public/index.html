@@ -98,6 +98,17 @@ footer{text-align:center;color:var(--dim);font-size:12px;margin-top:22px;line-he
       <div style="font-size:13px;color:#8498b3;line-height:1.7">传完起 <b>24 小时</b>后自动删除；链接最多可领取下载 <b>3 次</b>，领满后失效、文件随即删除。</div>
     </div>
 
+    <div class="expiry" id="encBox" style="display:none">
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer">
+        <input type="checkbox" id="encCheck" style="margin-top:3px">
+        <span><b>加密传输</b>（可选）<br><span style="color:#8498b3;font-size:12.5px;line-height:1.7">文件先在你的浏览器里加密再上传，服务器只存密文、看不到文件名和内容；密钥只在下载链接 # 后面那截里。把<b style="color:var(--txt)">完整链接</b>发给对方才能解密，丢了 # 后面那截谁也找不回。对方打开链接点「解密下载」即可，不用装软件。</span></span>
+      </label>
+    </div>
+    <div id="resumeBox" style="display:none;margin-top:14px;background:var(--panel2);border:1px solid var(--warn);border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.8">
+      <span id="resumeText"></span>
+      <button class="btn ghost" id="resumeDiscard" type="button" style="margin-top:8px;padding:9px 0">放弃这次未传完的上传</button>
+    </div>
+
     <button class="btn" id="uploadBtn" disabled>开始上传</button>
 
     <div class="progress" id="progressBox">
@@ -148,13 +159,15 @@ footer{text-align:center;color:var(--dim);font-size:12px;margin-top:22px;line-he
       <li>传完会给你一个<b>删除令牌</b>，保存好：想提前删掉文件，在页面下面「删除我传的文件」里填令牌就能删，不用等到期。</li>
       <li>不用注册、不用填邮箱、对方也不用注册，打开链接就能下载。</li>
       <li>链接是随机生成的，别人猜不到；但拿到链接的人都能下载，别把链接发给不该发的人。</li>
-      <li>网络断了要重新传（大文件建议网络稳的时候传）。</li>
+      <li>大文件（超过 32 MB）和加密文件分片上传：网络断了不用从头来，回到本页选回<b>同一个文件</b>点「继续上传」即可断点续传（进度记在这台设备的浏览器里，换设备续不了）。</li>
+      <li>勾「加密传输」后文件在浏览器里先加密，服务器只存密文；密钥只在链接 # 后面，完整链接丢了文件就解不开、本站也找不回，删除/过期也召不回已经发出去的链接和已下载的副本。</li>
     </ul>
   </div>
 
   <footer>YM 传文件 · 部署在 Cloudflare 免费套餐上<br>文件存在 R2，过期自动删除</footer>
 </div>
 
+<script src="/e2e-crypto.js"></script>
 <script>
 (function(){
 'use strict';
@@ -172,9 +185,50 @@ var dropZone = $('dropZone'), fileInput = $('fileInput'), fileInfo = $('fileInfo
     delLinkInput = $('delLinkInput'), delTokenInput = $('delTokenInput'),
     delBtn = $('delBtn'), delMsg = $('delMsg'),
     againBtn = $('againBtn'), errorBox = $('errorBox'),
+    encBox = $('encBox'), encCheck = $('encCheck'),
+    resumeBox = $('resumeBox'), resumeText = $('resumeText'), resumeDiscard = $('resumeDiscard'),
     usedText = $('usedText'), usedBar = $('usedBar'), capText = $('capText');
 
 var file = null, uploading = false;
+var PART_BYTES = 16 * 1024 * 1024;
+function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
+function lsDel(k){ try { localStorage.removeItem(k); } catch(e){} }
+// 断点续传状态只存本机浏览器：含删除令牌与（加密时）文件密钥，传完即删；
+// 换设备/清浏览器就续不了，只能重新传——这是本机保管的代价，界面已明示。
+var resumeState = null;
+try { resumeState = JSON.parse(lsGet('ymtf_resume') || 'null'); } catch(e){ resumeState = null; }
+function fileFp(f){ return { name: f.name, size: f.size, lastModified: f.lastModified || 0 }; }
+function fpMatches(st, f){
+  return st && f && st.fp && st.fp.name === f.name && st.fp.size === f.size && st.fp.lastModified === (f.lastModified || 0);
+}
+function saveResume(){ if (resumeState) lsSet('ymtf_resume', JSON.stringify(resumeState)); }
+function clearResume(){ resumeState = null; lsDel('ymtf_resume'); refreshResumeUI(); }
+function refreshResumeUI(){
+  if (!resumeState){ resumeBox.style.display = 'none'; uploadBtn.textContent = '开始上传'; return; }
+  resumeBox.style.display = 'block';
+  if (file && fpMatches(resumeState, file)){
+    var done = Object.keys(resumeState.parts || {}).length;
+    resumeText.textContent = '⏸ 这个文件上次没传完（已传 ' + done + ' 片），点下面「继续上传」只补缺的部分，不用从头来。';
+    uploadBtn.textContent = '继续上传（断点续传）';
+    encCheck.checked = !!resumeState.encrypted;
+    encCheck.disabled = true;
+  } else {
+    resumeText.textContent = '⏸ 有一个文件上次没传完：' + ((resumeState.fp && resumeState.fp.name) || '') + '。选回同一个文件即可断点续传；不想续了点下面放弃。';
+    uploadBtn.textContent = '开始上传';
+    encCheck.disabled = false;
+  }
+}
+resumeDiscard.addEventListener('click', function(){
+  var st = resumeState;
+  clearResume();
+  encCheck.disabled = false;
+  if (st && st.id && st.upload_id && !PREVIEW){
+    fetch('/api/upload-part', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'abort', id: st.id, delete_token: st.delete_token || '', upload_id: st.upload_id }) }).catch(function(){});
+  }
+  showError('已放弃未传完的上传，重新选文件即可。');
+});
 
 function fmtSize(b){
   if (b < 1024) return b + ' B';
@@ -208,7 +262,9 @@ function resetPick(){
   file = null;
   fileInfo.style.display = 'none';
   expiryBox.style.display = 'none';
+  encBox.style.display = 'none';
   uploadBtn.disabled = true;
+  refreshResumeUI();
 }
 function pickFile(f){
   if (!f) return;
@@ -222,7 +278,9 @@ function pickFile(f){
   fileMetaEl.textContent = '大小 ' + fmtSize(f.size) + '　类型 ' + (f.type || '未知');
   fileInfo.style.display = 'block';
   expiryBox.style.display = 'block';
+  encBox.style.display = 'block';
   uploadBtn.disabled = false;
+  refreshResumeUI();
 }
 
 dropZone.addEventListener('click', function(){ if (!uploading) fileInput.click(); });
@@ -252,18 +310,20 @@ function setProgress(loaded, total, startedAt){
   }
 }
 
-function showResult(link, expiresAt, name, size, maxDl, token, md5){
+function showResult(link, expiresAt, name, size, maxDl, token, md5, encrypted){
   progressBox.style.display = 'none';
   linkInput.value = link;
-  resultMeta.innerHTML = '文件：' + escapeHtml(name) + '（' + fmtSize(size) + '）<br>链接有效期到：' + fmtDate(expiresAt) + '，到期自动删除<br>' + (maxDl ? '最多可领取下载 ' + maxDl + ' 次（每次领到的直链 5 分钟内有效），达到次数后链接失效、文件随后删除' : '下载次数不限') + (md5 ? '<br>文件指纹（MD5）：' + escapeHtml(md5) : '');
+  resultMeta.innerHTML = '文件：' + escapeHtml(name) + '（' + fmtSize(size) + '）<br>链接有效期到：' + fmtDate(expiresAt) + '，到期自动删除<br>' + (maxDl ? '最多可领取下载 ' + maxDl + ' 次（每次领到的直链 5 分钟内有效），达到次数后链接失效、文件随后删除' : '下载次数不限') + (encrypted ? '<br>🔒 加密文件：把<b>完整链接</b>（含 # 后面那截密钥）发给对方，少一截都解不开；密钥不在服务器上，丢了谁也找不回。' : '') + (md5 ? '<br>' + (encrypted ? '密文指纹（MD5）：' : '文件指纹（MD5）：') + escapeHtml(md5) : '');
   if (token){
     tokenInput.value = token;
     tokenBox.style.display = 'block';
     // 顺手把这次上传的链接+令牌预填进下面的删除区，并存一份到本机，
     // 关掉页面回来也能一键删（只存本机浏览器，不上传任何地方）
-    delLinkInput.value = link;
+    // 删除区与本机记录只存不带密钥的链接：删除不需要密钥，少存一份少一份泄露面
+    var plainLink = link.split('#')[0];
+    delLinkInput.value = plainLink;
     delTokenInput.value = token;
-    try { localStorage.setItem('ymtf_last', JSON.stringify({ link: link, token: token })); } catch(e){}
+    lsSet('ymtf_last', JSON.stringify({ link: plainLink, token: token }));
   } else {
     tokenBox.style.display = 'none';
   }
@@ -275,62 +335,155 @@ function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
 }
 
-function uploadReal(){
+function apiJson(path, payload){
+  return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    .then(function(r){ return jsonOrErr(r); })
+    .then(function(j){
+      if (!j.ok) throw new Error(j.error ? j.error.message : '请求失败');
+      return j.data;
+    });
+}
+function xhrPut(url, body, headers, onProgress){
+  return new Promise(function(resolve, reject){
+    var xhr = new XMLHttpRequest();
+    xhr.open('PUT', url, true);
+    Object.keys(headers || {}).forEach(function(k){ xhr.setRequestHeader(k, headers[k]); });
+    xhr.upload.onprogress = function(e){ if (e.lengthComputable && onProgress) onProgress(e.loaded); };
+    xhr.onload = function(){
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr);
+      else reject(new Error('上传失败（服务器返回 ' + xhr.status + '）'));
+    };
+    xhr.onerror = function(){ reject(new Error('上传失败，请检查网络')); };
+    xhr.send(body);
+  });
+}
+function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+async function uploadReal(){
   uploading = true;
   uploadBtn.disabled = true;
   hideError();
   progressBox.style.display = 'block';
-  setProgress(0, file.size, Date.now());
+  var startedAt = Date.now();
   var mime = file.type || 'application/octet-stream';
-  fetch('/api/upload-init', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: file.name, mime: mime, size: file.size })
-  }).then(function(r){ return jsonOrErr(r).then(function(j){ return { status: r.status, body: j }; }); }).then(function(res){
-    if (!res.body.ok){
-      throw new Error(res.body.error ? res.body.error.message : '创建上传失败');
+  try {
+    var st = fpMatches(resumeState, file) ? resumeState : null;
+    var encrypted = st ? !!st.encrypted : !!encCheck.checked;
+    var useMultipart = encrypted || file.size > 32 * 1024 * 1024;
+    if (!useMultipart){
+      // 小文件保持原单次直传，行为与旧版一致
+      setProgress(0, file.size, startedAt);
+      var d0 = await apiJson('/api/upload-init', { name: file.name, mime: mime, size: file.size });
+      await xhrPut(d0.upload_url, file, { 'Content-Type': d0.upload_headers['Content-Type'] || mime },
+        function(loaded){ setProgress(loaded, file.size, startedAt); });
+      setProgress(file.size, file.size, startedAt);
+      progText.textContent = '上传完成，正在确认…';
+      var j0 = await apiJson('/api/upload-complete', { id: d0.id, delete_token: d0.delete_token || '' });
+      showResult(j0.download_url, j0.expires_at, j0.name, j0.size, j0.max_downloads, d0.delete_token, j0.content_md5, false);
+      return;
     }
-    var d = res.body.data;
-    var startedAt = Date.now();
-    var xhr = new XMLHttpRequest();
-    xhr.open('PUT', d.upload_url, true);
-    xhr.setRequestHeader('Content-Type', d.upload_headers['Content-Type'] || mime);
-    xhr.upload.onprogress = function(e){
-      if (e.lengthComputable) setProgress(e.loaded, e.total, startedAt);
-    };
-    xhr.onload = function(){
-      if (xhr.status >= 200 && xhr.status < 300){
-        setProgress(file.size, file.size, startedAt);
-        progText.textContent = '上传完成，正在确认…';
-        fetch('/api/upload-complete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: d.id, delete_token: d.delete_token || '' })
-        }).then(function(r){ return jsonOrErr(r); }).then(function(j){
-          uploading = false;
-          if (j.ok){
-            showResult(j.data.download_url, j.data.expires_at, j.data.name, j.data.size, j.data.max_downloads, d.delete_token, j.data.content_md5);
-          } else {
-            throw new Error(j.error ? j.error.message : '确认上传失败');
-          }
-        }).catch(function(err){ uploading = false; showError(err.message || '确认上传失败，请重试。'); uploadBtn.disabled = false; });
+    // —— 分片上传（大文件/加密文件）：逐片直传，中断可续 ——
+    var key = null, baseNonce = null, keyB64 = null;
+    if (encrypted){
+      if (typeof YmtfE2E === 'undefined' || !window.crypto || !crypto.subtle) throw new Error('这个浏览器不支持加密传输，请换现代浏览器或取消勾选加密');
+      if (st && st.keyB64){
+        keyB64 = st.keyB64;
+        key = await YmtfE2E.importKey(keyB64);
+        baseNonce = YmtfE2E.b64urlDec(st.baseNonceB64);
       } else {
-        uploading = false;
-        showError('上传失败（服务器返回 ' + xhr.status + '），请检查网络后重试。');
-        uploadBtn.disabled = false;
+        var gen = await YmtfE2E.generateKey();
+        key = gen.key; keyB64 = gen.rawB64;
+        baseNonce = crypto.getRandomValues(new Uint8Array(8));
       }
-    };
-    xhr.onerror = function(){
-      uploading = false;
-      showError('上传失败，请检查网络后重试。');
-      uploadBtn.disabled = false;
-    };
-    xhr.send(file);
-  }).catch(function(err){
-    uploading = false;
-    showError(err.message || '创建上传失败，请重试。');
+    }
+    var totalBytes = encrypted ? YmtfE2E.cipherSize(file.size) : file.size;
+    if (totalBytes > MAX_FILE_BYTES) throw new Error('加密后超过单文件 5 GB 上限，这个文件传不了（加密每 16 MB 多 16 字节）。');
+    if (!st){
+      var encMeta = encrypted
+        ? await YmtfE2E.encryptMeta(key, { name: file.name, mime: mime, size: file.size, baseNonce: baseNonce })
+        : null;
+      var d = await apiJson('/api/upload-init', encrypted
+        ? { encrypted: true, enc_meta: encMeta, plain_size: file.size, size: totalBytes }
+        : { name: file.name, mime: mime, size: file.size });
+      st = { fp: fileFp(file), id: d.id, delete_token: d.delete_token || '', upload_id: null,
+             encrypted: encrypted, keyB64: keyB64,
+             baseNonceB64: encrypted ? YmtfE2E.b64urlEnc(Uint8Array.from(baseNonce).buffer) : null,
+             parts: {}, createdAt: Date.now() };
+      resumeState = st; saveResume();
+    }
+    if (!st.upload_id){
+      var started = await apiJson('/api/upload-part', { action: 'start', id: st.id, delete_token: st.delete_token });
+      st.upload_id = started.upload_id; saveResume();
+    }
+    // 以服务器已收到的分片为准对账（本机记录可能落后于实际上传）
+    try {
+      var listed = await apiJson('/api/upload-part', { action: 'list', id: st.id, delete_token: st.delete_token, upload_id: st.upload_id });
+      (listed.parts || []).forEach(function(pt){ st.parts[pt.part_number] = pt.etag; });
+      saveResume();
+    } catch(e){ /* 查不到就按本机记录续，合并时服务端还会校验清单完整性 */ }
+    var partCount = encrypted ? YmtfE2E.chunkCount(file.size) : Math.ceil(file.size / PART_BYTES);
+    function partSize(i){ // i 从 1 起
+      if (encrypted){
+        var plainLen = Math.min(YmtfE2E.CHUNK_BYTES, file.size - (i - 1) * YmtfE2E.CHUNK_BYTES);
+        return plainLen + YmtfE2E.TAG_BYTES;
+      }
+      return Math.min(PART_BYTES, file.size - (i - 1) * PART_BYTES);
+    }
+    var doneBytes = 0;
+    for (var i = 1; i <= partCount; i++) if (st.parts[i]) doneBytes += partSize(i);
+    setProgress(doneBytes, totalBytes, startedAt);
+    for (var n = 1; n <= partCount; n++){
+      if (st.parts[n]) continue;
+      var body, size = partSize(n);
+      if (encrypted){
+        var plainBuf = await file.slice((n - 1) * YmtfE2E.CHUNK_BYTES, Math.min(file.size, n * YmtfE2E.CHUNK_BYTES)).arrayBuffer();
+        body = await YmtfE2E.encryptChunk(key, baseNonce, n - 1, plainBuf);
+        progText.textContent = '加密并上传中… 第 ' + n + ' / ' + partCount + ' 片';
+      } else {
+        body = file.slice((n - 1) * PART_BYTES, Math.min(file.size, n * PART_BYTES));
+      }
+      var lastErr = null;
+      for (var attempt = 0; attempt < 3; attempt++){
+        try {
+          var sign = await apiJson('/api/upload-part', { action: 'sign', id: st.id, delete_token: st.delete_token,
+            upload_id: st.upload_id, part_number: n, part_size: size });
+          var base = doneBytes;
+          var xhr = await xhrPut(sign.upload_url, body, {}, function(loaded){ setProgress(base + loaded, totalBytes, startedAt); });
+          var etag = xhr.getResponseHeader('ETag');
+          if (!etag) throw new Error('拿不到分片回执（桶 CORS 需 ExposeHeaders 含 ETag），请联系站长检查');
+          st.parts[n] = etag.replace(/^"|"$/g, '');
+          saveResume();
+          lastErr = null;
+          break;
+        } catch(e){
+          lastErr = e;
+          if (attempt < 2) await sleepMs(1500 * (attempt + 1));
+        }
+      }
+      if (lastErr) throw lastErr;
+      doneBytes += size;
+      setProgress(doneBytes, totalBytes, startedAt);
+    }
+    progText.textContent = '分片传完，正在合并确认…';
+    var partsArr = [];
+    for (var k = 1; k <= partCount; k++) partsArr.push({ part_number: k, etag: st.parts[k] });
+    await apiJson('/api/upload-part', { action: 'complete', id: st.id, delete_token: st.delete_token,
+      upload_id: st.upload_id, parts: partsArr });
+    var j = await apiJson('/api/upload-complete', { id: st.id, delete_token: st.delete_token });
+    var link = j.download_url + (encrypted ? '#k=' + keyB64 : '');
+    var token = st.delete_token;
+    clearResume();
+    encCheck.disabled = false;
+    showResult(link, j.expires_at, file.name, file.size, j.max_downloads, token, j.content_md5, encrypted);
+  } catch(err){
+    var hint = (resumeState && fpMatches(resumeState, file))
+      ? '已传的分片已记下，网络恢复后点「继续上传」只补缺的部分，不用从头来。' : '请检查网络后重试。';
+    showError((err.message || '上传失败') + '。' + hint);
     uploadBtn.disabled = false;
-  });
+    refreshResumeUI();
+  } finally {
+    uploading = false;
+  }
 }
 
 function uploadPreview(){
@@ -423,7 +576,7 @@ try {
 } catch(e){}
 againBtn.addEventListener('click', function(){
   file = null; fileInput.value = '';
-  fileInfo.style.display = 'none'; expiryBox.style.display = 'none'; resultBox.style.display = 'none'; progressBox.style.display = 'none';
+  fileInfo.style.display = 'none'; expiryBox.style.display = 'none'; encBox.style.display = 'none'; encCheck.checked = false; encCheck.disabled = false; resultBox.style.display = 'none'; progressBox.style.display = 'none';
   hideError(); uploadBtn.disabled = true;
 });
 
@@ -432,6 +585,7 @@ if (PREVIEW){
   document.title = 'YM 传文件（预览）';
 }
 refreshUsage();
+refreshResumeUI();
 })();
 </script>
 </body>
