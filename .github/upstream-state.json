@@ -1,8 +1,8 @@
 {
- "_checked_at": "2026-12-13T10:01:20.462988+00:00",
+ "_checked_at": "2026-12-14T16:19:27.789518+00:00",
  "cloudflare/workers-sdk": {
   "archived": false,
-  "pushed_at": "2026-12-13T06:09:53Z",
+  "pushed_at": "2026-12-14T16:11:30Z",
   "release": "@cloudflare/vite-plugin@1.72.2"
  },
  "hyphy-void/Parcel": {
