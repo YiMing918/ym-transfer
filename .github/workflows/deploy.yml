@@ -1,3 +1,5 @@
+name: deploy
+
 # 一次运行做三件事（顺序不可换）：执行 D1 迁移 → 推送 Pages 加密变量（Secret）→ 组装输出目录并部署。
 # 绑定（D1 / R2）与普通变量在 Pages 后台配（见 DEPLOY.md 第 6 步），wrangler.toml 里不写绑定，本工作流也不替换任何占位值。
 # 部署目录必须现场组装：public/ 是静态页，接口代码在仓库根目录的 functions/——Pages 只认部署目录里的
