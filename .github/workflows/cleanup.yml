@@ -16,9 +16,14 @@ on:
 permissions:
   issues: write
 
+concurrency:
+  group: cleanup-ym-transfer
+  cancel-in-progress: false
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       SITE_URL: ${{ secrets.SITE_URL }}
       TASK_SECRET: ${{ secrets.TASK_SECRET }}
