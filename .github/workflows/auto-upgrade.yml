@@ -12,6 +12,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: write
 
 concurrency:
   group: auto-upgrade-ym-transfer
@@ -58,3 +59,19 @@ jobs:
             gh workflow run deploy.yml --ref main
             echo "已提交升级并触发正式部署。"
           fi
+
+      - name: 恢复自动关 issue（本轮成功）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "[auto-upgrade] ym-transfer 每周试升级失败 in:title" --json number --jq '.[0].number // empty' || true)
+          if [ -n "$num" ]; then gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment "本轮已恢复成功，自动关闭。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
+
+      - name: 失败自动开 issue 留痕（同标题不重复开）
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "[auto-upgrade] ym-transfer 每周试升级失败 in:title" --json number --jq '.[0].number // empty' || true)
+          msg="每周试升级失败（测试/工具链/提交任一步不过，整次作废、仓库与线上保持原样）。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID 。下轮成功后本 issue 自动关闭。"
+          if [ -n "$num" ]; then gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "$msg"; else gh issue create --repo "$GITHUB_REPOSITORY" --title "[auto-upgrade] ym-transfer 每周试升级失败" --body "$msg"; fi
