@@ -13,6 +13,9 @@ on:
     - cron: '17 */6 * * *'   # UTC 每 6 小时 17 分 ≈ 北京时间 08:17 / 14:17 / 20:17 / 02:17
   workflow_dispatch:
 
+permissions:
+  issues: write
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
@@ -27,3 +30,20 @@ jobs:
         if: ${{ env.SITE_URL != '' && env.TASK_SECRET != '' }}
         run: |
           curl -fsS --retry 3 --retry-delay 15 --retry-all-errors -X POST "$SITE_URL/api/cleanup" -H "X-Task-Secret: $TASK_SECRET"
+
+      - name: 恢复自动关 issue（本轮成功）
+        if: ${{ env.SITE_URL != '' && env.TASK_SECRET != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "[cleanup] ym-transfer 定时清理失败 in:title" --json number --jq '.[0].number // empty' || true)
+          if [ -n "$num" ]; then gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment "本轮已恢复成功，自动关闭。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
+
+      - name: 失败自动开 issue 留痕（同标题不重复开）
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "[cleanup] ym-transfer 定时清理失败 in:title" --json number --jq '.[0].number // empty' || true)
+          msg="定时清理调 /api/cleanup 重试 3 次仍失败（过期文件未清，接口幂等、下轮自动重试）。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID 。下轮成功后本 issue 自动关闭。"
+          if [ -n "$num" ]; then gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "$msg"; else gh issue create --repo "$GITHUB_REPOSITORY" --title "[cleanup] ym-transfer 定时清理失败" --body "$msg"; fi
