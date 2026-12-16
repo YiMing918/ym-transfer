@@ -8,9 +8,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: heartbeat-ym-transfer
+  cancel-in-progress: false
+
 jobs:
   beat:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: 留一次活动记录（防定时任务被平台停用）
